@@ -1,0 +1,50 @@
+# Real OpenWeatherMap calls with the dev key (card DP-008, option A).
+# Runs only on main (already reviewed code), never on pull requests, in the
+# "api-weather-key" environment (restricted to main; holds API_WEATHER_KEY and no deploy rights):
+# PR code must not be able to read the API key.
+name: owm-smoke
+
+on:
+  push:
+    branches: [main]
+    paths: ["pipelines/ingestion/openweathermap/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: owm-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: api-weather-key
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r pipelines/ingestion/openweathermap/requirements.txt
+      - name: real calls (1 city)
+        env:
+          OWM_API_KEY: ${{ secrets.API_WEATHER_KEY }}
+        run: |
+          for e in current forecast; do
+            python -m pipelines.ingestion.openweathermap --endpoint "$e" --cities rome --out-dir "$RUNNER_TEMP/owm"
+          done
+      - name: check output
+        run: |
+          python - "$RUNNER_TEMP/owm" <<'EOF'
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          for e, key in (("current", "main"), ("forecast", "list")):
+              (f,) = (root / "openweathermap" / e).rglob("*.ndjson")
+              r = json.loads(f.read_text().splitlines()[0])
+              assert r["city_id"] == "rome" and key in r["payload"], e
+          print("smoke ok")
+          EOF
+      # No upload-artifact: OpenWeather data (ODbL) stays on the runner.
