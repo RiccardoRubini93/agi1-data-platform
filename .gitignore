@@ -1,0 +1,27 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfstate.d/
+*.tfvars
+!*.tfvars.example
+*.tfplan
+tfplan
+crash.log
+
+# Credenziali: non devono MAI finire nel repo (repo pubblico)
+.env
+.env.*
+*.pem
+*.key
+*-key.json
+*credentials*.json
+service-account*.json
+
+# Claude Code: impostazioni locali (identità GCP, override)
+.claude/settings.local.json
+
+# Varie
+.DS_Store
+__pycache__/
+.venv/

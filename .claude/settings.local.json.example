@@ -1,0 +1,8 @@
+{
+  "env": {
+    "CLOUDSDK_CORE_PROJECT": "d-one-deploy-mark1",
+    "CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT": "agi1-tf-plan-dev@d-one-deploy-mark1.iam.gserviceaccount.com",
+    "GOOGLE_IMPERSONATE_SERVICE_ACCOUNT": "agi1-tf-plan-dev@d-one-deploy-mark1.iam.gserviceaccount.com",
+    "TF_VAR_project_id": "d-one-deploy-mark1"
+  }
+}

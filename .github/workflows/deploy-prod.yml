@@ -1,0 +1,47 @@
+name: deploy-prod
+
+# Manual only. The "apply" job waits for the required reviewer of the "prod" environment.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: terraform-prod
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.PROD_PLAN_SA }}
+      - uses: hashicorp/setup-terraform@v3
+      - name: terraform plan (review it before approving "apply")
+        working-directory: infra/envs/prod
+        run: |
+          terraform init -input=false -backend-config="bucket=${{ vars.GCP_PROJECT_ID }}-agi1-tfstate-prod"
+          terraform plan -input=false -var "project_id=${{ vars.GCP_PROJECT_ID }}"
+
+  apply:
+    needs: plan
+    runs-on: ubuntu-latest
+    environment: prod
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.APPLY_SA }}
+      - uses: hashicorp/setup-terraform@v3
+      - name: terraform apply
+        working-directory: infra/envs/prod
+        run: |
+          terraform init -input=false -backend-config="bucket=${{ vars.GCP_PROJECT_ID }}-agi1-tfstate-prod"
+          terraform apply -input=false -auto-approve -var "project_id=${{ vars.GCP_PROJECT_ID }}"

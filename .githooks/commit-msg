@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Every commit must reference a Kanban card (DP-NNN). "bootstrap:" and "chore:" are for the human operator.
+first_line=$(head -n1 "$1")
+if [[ ! "$first_line" =~ ^(DP-[0-9]{3,}|bootstrap|chore):[[:space:]] ]]; then
+  echo "commit-msg: il messaggio deve iniziare con 'DP-NNN: ' (codice card Kanban)." >&2
+  echo "  ricevuto: $first_line" >&2
+  exit 1
+fi

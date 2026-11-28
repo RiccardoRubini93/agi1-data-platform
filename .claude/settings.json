@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(scripts/gh-as:*)",
+      "Bash(./scripts/gh-as:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git show:*)",
+      "Bash(git add:*)",
+      "Bash(git switch:*)",
+      "Bash(git fetch:*)",
+      "Bash(git merge origin/main:*)",
+      "Bash(git worktree list:*)",
+      "Bash(terraform fmt:*)",
+      "Bash(terraform -chdir=infra/envs/dev init:*)",
+      "Bash(terraform -chdir=infra/envs/dev validate:*)",
+      "Bash(terraform -chdir=infra/envs/dev plan:*)",
+      "Bash(bq ls:*)",
+      "Bash(bq show:*)",
+      "Bash(bq head:*)",
+      "Bash(bq query:*)",
+      "mcp__claude_ai_AGI-ONE-ProjectManagement__project_get",
+      "mcp__claude_ai_AGI-ONE-ProjectManagement__project_list",
+      "mcp__claude_ai_AGI-ONE-ProjectManagement__project_digest",
+      "mcp__claude_ai_AGI-ONE-ProjectManagement__project_task_list",
+      "mcp__claude_ai_AGI-ONE-ProjectManagement__project_task_create",
+      "mcp__claude_ai_AGI-ONE-ProjectManagement__project_task_update",
+      "mcp__claude_ai_AGI-ONE-ProjectManagement__project_task_move",
+      "mcp__claude_ai_AGI-ONE-ProjectManagement__project_task_claim",
+      "mcp__claude_ai_AGI-ONE-ProjectManagement__project_task_report",
+      "mcp__claude_ai_AGI-ONE-ProjectManagement__project_phase_create",
+      "mcp__claude_ai_AGI-ONE-ProjectManagement__project_phase_update"
+    ],
+    "deny": [
+      "Bash(terraform apply:*)",
+      "Bash(terraform destroy:*)",
+      "Bash(terraform -chdir=infra/envs/dev apply:*)",
+      "Bash(terraform -chdir=infra/envs/prod apply:*)",
+      "Bash(terraform -chdir=infra/envs/dev destroy:*)",
+      "Bash(terraform -chdir=infra/envs/prod destroy:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|NotebookEdit|mcp__claude_ai_AGI-ONE-ProjectManagement__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/guard.sh"
+          }
+        ]
+      }
+    ]
+  }
+}

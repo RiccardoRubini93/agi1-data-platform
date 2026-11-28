@@ -1,0 +1,34 @@
+name: deploy-dev
+
+on:
+  push:
+    branches: [main]
+    paths: ["infra/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: terraform-dev
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    # Skipped until the GCP bootstrap is done (repo variable set in docs/SETUP.md)
+    if: github.ref == 'refs/heads/main' && vars.GCP_WIF_PROVIDER != ''
+    runs-on: ubuntu-latest
+    environment: dev
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.APPLY_SA }}
+      - uses: hashicorp/setup-terraform@v3
+      - name: terraform apply
+        working-directory: infra/envs/dev
+        run: |
+          terraform init -input=false -backend-config="bucket=${{ vars.GCP_PROJECT_ID }}-agi1-tfstate-dev"
+          terraform apply -input=false -auto-approve -var "project_id=${{ vars.GCP_PROJECT_ID }}"

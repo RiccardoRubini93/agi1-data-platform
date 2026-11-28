@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Run gh or git as one of the team's GitHub Apps.
+#   scripts/gh-as <architect|data-eng> gh  <args...>
+#   scripts/gh-as <architect|data-eng> git <args...>
+# Reads ~/.config/agi1/<role>.env (see docs/SETUP.md), mints a 1-hour installation
+# token and sets the bot as git author/committer. Never prints the token.
+set -euo pipefail
+
+role="${1:-}"; tool="${2:-}"
+[[ "$role" =~ ^(architect|data-eng)$ && "$tool" =~ ^(gh|git)$ ]] || {
+  echo "uso: scripts/gh-as <architect|data-eng> <gh|git> <argomenti>" >&2; exit 2; }
+shift 2
+
+# A session started for a role (scripts/start-agent.sh) cannot act as another role
+if [[ -n "${AGI1_ROLE:-}" && "$AGI1_ROLE" != "$role" ]]; then
+  echo "gh-as: questa sessione è '$AGI1_ROLE', non può agire come '$role'" >&2; exit 2
+fi
+
+conf="${AGI1_CONFIG_DIR:-$HOME/.config/agi1}/$role.env"
+[[ -r "$conf" ]] || { echo "gh-as: manca $conf (vedi docs/SETUP.md, passo 3)" >&2; exit 2; }
+# APP_ID, INSTALLATION_ID, PRIVATE_KEY (path), BOT_LOGIN, BOT_USER_ID
+# shellcheck source=/dev/null
+source "$conf"
+
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+now=$(date +%s)
+header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)
+payload=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' $((now - 60)) $((now + 540)) "$APP_ID" | b64url)
+signature=$(printf '%s.%s' "$header" "$payload" | openssl dgst -sha256 -sign "$PRIVATE_KEY" | b64url)
+
+token=$(curl -fsS -X POST \
+  -H "Authorization: Bearer $header.$payload.$signature" \
+  -H "Accept: application/vnd.github+json" \
+  "https://api.github.com/app/installations/$INSTALLATION_ID/access_tokens" | jq -r '.token')
+[[ -n "$token" && "$token" != "null" ]] || { echo "gh-as: impossibile ottenere il token per $role" >&2; exit 1; }
+
+email="${BOT_USER_ID}+${BOT_LOGIN}@users.noreply.github.com"
+export GIT_AUTHOR_NAME="$BOT_LOGIN" GIT_AUTHOR_EMAIL="$email"
+export GIT_COMMITTER_NAME="$BOT_LOGIN" GIT_COMMITTER_EMAIL="$email"
+
+case "$tool" in
+  gh)
+    GH_TOKEN="$token" exec gh "$@" ;;
+  git)
+    basic=$(printf 'x-access-token:%s' "$token" | openssl base64 -A)
+    exec git -c credential.helper= \
+      -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $basic" "$@" ;;
+esac
