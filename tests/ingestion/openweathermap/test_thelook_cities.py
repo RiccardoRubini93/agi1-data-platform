@@ -113,3 +113,20 @@ def test_not_thelook_fake_coordinates(rows):
     by_city = {r["thelook_city"]: r for r in rows}
     assert float(by_city["Shanghai"]["lon"]) > 121
     assert float(by_city["Beijing"]["lat"]) > 39
+
+
+def test_load_cities_is_union_with_unique_ids():
+    from pipelines.ingestion.openweathermap import core
+
+    cities = core.load_cities()
+    ids = [c["city_id"] for c in cities]
+    assert len(cities) == 40 and len(set(ids)) == 40
+
+
+def test_load_cities_duplicate_city_id_is_an_error(tmp_path):
+    from pipelines.ingestion.openweathermap import core
+
+    dup = tmp_path / "dup.csv"
+    dup.write_text("city_id,name,country,lat,lon\nrome,Roma,IT,41.9,12.5\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate city_id: rome"):
+        core.load_cities((core.CITIES_CSV, dup))

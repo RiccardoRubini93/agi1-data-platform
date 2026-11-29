@@ -14,14 +14,30 @@ except ImportError:  # imported top-level (Cloud Function, package folder as sou
     from client import OwmError
 
 CITIES_CSV = Path(__file__).with_name("cities.csv")
+THELOOK_CSV = Path(__file__).with_name("thelook_cities.csv")
 ENDPOINTS = ("current", "forecast")
+# Extra fields written only for the TheLook cities (the Italian rows stay unchanged).
+THELOOK_FIELDS = ("thelook_country", "thelook_city", "timezone")
 
 log = logging.getLogger("openweathermap")
 
 
-def load_cities(path: Path = CITIES_CSV) -> list[dict]:
+def _read_csv(path: Path) -> list[dict]:
     with open(path, newline="", encoding="utf-8") as fh:
         return list(csv.DictReader(fh))
+
+
+def load_cities(paths: tuple[Path, ...] = (CITIES_CSV, THELOOK_CSV)) -> list[dict]:
+    """Union of the seed files, in order. A duplicated city_id is an error."""
+    cities: list[dict] = []
+    seen: set[str] = set()
+    for path in paths:
+        for city in _read_csv(path):
+            if city["city_id"] in seen:
+                raise ValueError(f"duplicate city_id: {city['city_id']}")
+            seen.add(city["city_id"])
+            cities.append(city)
+    return cities
 
 
 def object_path(endpoint: str, ingested_at: datetime, run_id: str) -> str:
@@ -46,16 +62,13 @@ def collect_rows(
             log.error("city %s failed: %s", city["city_id"], exc)
             failed.append(city["city_id"])
             continue
-        rows.append(
-            json.dumps(
-                {
-                    "city_id": city["city_id"],
-                    "endpoint": endpoint,
-                    "ingested_at": ingested_at.isoformat(),
-                    "run_id": run_id,
-                    "payload": payload,
-                },
-                ensure_ascii=False,
-            )
-        )
+        row = {
+            "city_id": city["city_id"],
+            "endpoint": endpoint,
+            "ingested_at": ingested_at.isoformat(),
+            "run_id": run_id,
+            "payload": payload,
+        }
+        row.update({k: city[k] for k in THELOOK_FIELDS if city.get(k)})
+        rows.append(json.dumps(row, ensure_ascii=False))
     return rows, failed

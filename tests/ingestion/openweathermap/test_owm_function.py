@@ -17,6 +17,14 @@ BUCKET = "test-landing-bucket"
 PKG_DIR = Path(fn_main.__file__).parent
 
 
+class FakeRequest:
+    def __init__(self, **args):
+        self.args = args
+
+
+BOTH = FakeRequest(endpoints="current,forecast")
+
+
 class FakeBlob:
     def __init__(self, store, name):
         self._store, self._name = store, name
@@ -67,12 +75,12 @@ def _mock_owm(current_status=200, forecast_status=200):
 def test_success_writes_one_object_per_endpoint(storage, env, caplog):
     caplog.set_level(logging.DEBUG)
     _mock_owm()
-    body, status = fn_main.owm_ingest(None)
+    body, status = fn_main.owm_ingest(BOTH)
 
     assert status == 200
     assert body["endpoints"] == {
-        "current": {"ok": 10, "ko": 0},
-        "forecast": {"ok": 10, "ko": 0},
+        "current": {"ok": 40, "ko": 0},
+        "forecast": {"ok": 40, "ko": 0},
     }
     assert storage.buckets == [BUCKET, BUCKET]
     assert len(storage.uploads) == 2
@@ -83,7 +91,7 @@ def test_success_writes_one_object_per_endpoint(storage, env, caplog):
         )
         assert up["if_generation_match"] == 0
         rows = [json.loads(line) for line in up["data"].splitlines()]
-        assert len(rows) == 10
+        assert len(rows) == 40
         assert {r["endpoint"] for r in rows} == {endpoint}
         assert {r["run_id"] for r in rows} == {run_id}
         assert set(rows[0]) == {"city_id", "endpoint", "ingested_at", "run_id", "payload"}
@@ -95,8 +103,8 @@ def test_success_writes_one_object_per_endpoint(storage, env, caplog):
 @responses.activate
 def test_each_run_creates_new_objects(storage, env):
     _mock_owm()
-    first, _ = fn_main.owm_ingest(None)
-    second, _ = fn_main.owm_ingest(None)
+    first, _ = fn_main.owm_ingest(BOTH)
+    second, _ = fn_main.owm_ingest(BOTH)
     assert first["run_id"] != second["run_id"]
     assert len({u["name"] for u in storage.uploads}) == 4
 
@@ -116,10 +124,10 @@ def test_missing_env_returns_500_without_values(storage, env, monkeypatch, missi
 def test_partial_failure_returns_500_and_logs_no_key(storage, env, caplog):
     caplog.set_level(logging.DEBUG)
     _mock_owm(current_status=401)
-    body, status = fn_main.owm_ingest(None)
+    body, status = fn_main.owm_ingest(BOTH)
     assert status == 500
-    assert body["endpoints"]["current"] == {"ok": 0, "ko": 10}
-    assert body["endpoints"]["forecast"] == {"ok": 10, "ko": 0}
+    assert body["endpoints"]["current"] == {"ok": 0, "ko": 40}
+    assert body["endpoints"]["forecast"] == {"ok": 40, "ko": 0}
     assert [u["name"].split("/")[1] for u in storage.uploads] == ["forecast"]
     assert FAKE_KEY not in caplog.text
     assert FAKE_KEY not in json.dumps(body)
@@ -156,10 +164,112 @@ def test_main_loads_with_package_folder_as_source_root(env, monkeypatch):
     fake = FakeStorage()
     monkeypatch.setattr(module, "_storage_client", lambda: fake)
     _mock_owm()
-    body, status = module.owm_ingest(None)
+    body, status = module.owm_ingest(BOTH)
 
     assert status == 200
     assert module.__package__ in ("", None)
     assert len(fake.uploads) == 2
     for name in ("main", "client", "core"):
         sys.modules.pop(name, None)
+
+
+# --- DP-021: TheLook cities, hourly current, daily forecast -------------------------
+
+
+def _at(monkeypatch, when):
+    monkeypatch.setattr(fn_main, "_utcnow", lambda: when)
+
+
+def _calls(url):
+    return [c for c in responses.calls if c.request.url.startswith(url)]
+
+
+@responses.activate
+def test_default_run_outside_06_rome_fetches_current_only(storage, env, monkeypatch):
+    _at(monkeypatch, datetime(2026, 3, 5, 6, 0, tzinfo=timezone.utc))  # 07:00 Rome (CET)
+    _mock_owm()
+    body, status = fn_main.owm_ingest(None)
+    assert status == 200
+    assert list(body["endpoints"]) == ["current"]
+    assert len(responses.calls) == 40  # one call per city, throttled at 1 call/s: ~40 s
+    assert [u["name"].split("/")[1] for u in storage.uploads] == ["current"]
+
+
+@responses.activate
+@pytest.mark.parametrize(
+    "when",
+    [
+        datetime(2026, 1, 15, 5, 0, tzinfo=timezone.utc),  # 06:00 Rome, CET (UTC+1)
+        datetime(2026, 7, 15, 4, 59, tzinfo=timezone.utc),  # 06:59 Rome, CEST (UTC+2)
+    ],
+)
+def test_forecast_included_at_06_rome_dst_aware(storage, env, monkeypatch, when):
+    _at(monkeypatch, when)
+    _mock_owm()
+    body, status = fn_main.owm_ingest(None)
+    assert status == 200
+    assert list(body["endpoints"]) == ["current", "forecast"]
+    assert len(responses.calls) == 80  # ~80 s at 1 call/s, below the 300 s timeout
+    assert len(_calls(CURRENT_URL)) == 40 and len(_calls(FORECAST_URL)) == 40
+
+
+@responses.activate
+@pytest.mark.parametrize(
+    "when",
+    [
+        datetime(2026, 1, 15, 6, 0, tzinfo=timezone.utc),  # 07:00 Rome CET
+        datetime(2026, 7, 15, 5, 0, tzinfo=timezone.utc),  # 07:00 Rome CEST
+        datetime(2026, 7, 15, 3, 59, tzinfo=timezone.utc),  # 05:59 Rome CEST
+    ],
+)
+def test_forecast_skipped_outside_06_rome(storage, env, monkeypatch, when):
+    _at(monkeypatch, when)
+    _mock_owm()
+    body, _ = fn_main.owm_ingest(None)
+    assert list(body["endpoints"]) == ["current"]
+    assert _calls(FORECAST_URL) == []
+
+
+@responses.activate
+def test_endpoints_param_forces_selection(storage, env, monkeypatch):
+    _at(monkeypatch, datetime(2026, 1, 15, 5, 0, tzinfo=timezone.utc))  # 06:00 Rome
+    _mock_owm()
+    body, _ = fn_main.owm_ingest(FakeRequest(endpoints="current"))
+    assert list(body["endpoints"]) == ["current"]
+    assert _calls(FORECAST_URL) == []
+
+    _at(monkeypatch, datetime(2026, 1, 15, 6, 0, tzinfo=timezone.utc))  # 07:00 Rome
+    body, _ = fn_main.owm_ingest(FakeRequest(endpoints="current,forecast"))
+    assert list(body["endpoints"]) == ["current", "forecast"]
+    assert len(_calls(FORECAST_URL)) == 40
+
+
+@responses.activate
+def test_invalid_endpoints_param_returns_400_without_calls(storage, env):
+    body, status = fn_main.owm_ingest(FakeRequest(endpoints="current,bogus"))
+    assert status == 400
+    assert len(responses.calls) == 0 and storage.uploads == []
+
+
+@responses.activate
+def test_thelook_fields_only_on_thelook_cities(storage, env, caplog):
+    caplog.set_level(logging.DEBUG)
+    _mock_owm()
+    body, status = fn_main.owm_ingest(BOTH)
+    assert status == 200
+    for up in storage.uploads:
+        rows = [json.loads(line) for line in up["data"].splitlines()]
+        assert len(rows) == 40
+        italian = [r for r in rows if "-" not in r["city_id"]]
+        thelook = [r for r in rows if "-" in r["city_id"]]
+        assert len(italian) == 10 and len(thelook) == 30
+        base = {"city_id", "endpoint", "ingested_at", "run_id", "payload"}
+        assert all(set(r) == base for r in italian)
+        assert all(set(r) == base | {"thelook_country", "thelook_city", "timezone"} for r in thelook)
+        shanghai = next(r for r in thelook if r["city_id"] == "cn-shanghai")
+        assert (shanghai["thelook_country"], shanghai["thelook_city"], shanghai["timezone"]) == (
+            "China", "Shanghai", "Asia/Shanghai",
+        )
+        assert FAKE_KEY not in up["data"]
+    assert FAKE_KEY not in caplog.text
+    assert FAKE_KEY not in json.dumps(body)

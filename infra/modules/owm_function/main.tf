@@ -15,7 +15,7 @@ data "archive_file" "source" {
   output_path = "${path.module}/.build/${local.function_name}.zip"
 
   dynamic "source" {
-    for_each = ["main.py", "client.py", "core.py", "cities.csv", "requirements.txt"]
+    for_each = ["main.py", "client.py", "core.py", "cities.csv", "thelook_cities.csv", "requirements.txt"]
     content {
       filename = source.value
       content  = file("${var.source_dir}/${source.value}")
