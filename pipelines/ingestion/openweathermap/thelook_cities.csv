@@ -1,0 +1,31 @@
+city_id,thelook_country,thelook_city,lat,lon,timezone
+cn-shanghai,China,Shanghai,31.2304,121.4737,Asia/Shanghai
+cn-beijing,China,Beijing,39.9042,116.4074,Asia/Shanghai
+kr-seoul,South Korea,Seoul,37.5665,126.9780,Asia/Seoul
+cn-shenzhen,China,Shenzhen,22.5431,114.0579,Asia/Shanghai
+cn-dongguan,China,Dongguan,23.0207,113.7518,Asia/Shanghai
+cn-chengdu,China,Chengdu,30.5728,104.0668,Asia/Shanghai
+jp-tokyo,Japan,Tokyo,35.6762,139.6503,Asia/Tokyo
+us-new-york,United States,New York,40.7128,-74.0060,America/New_York
+cn-foshan,China,Foshan,23.0215,113.1214,Asia/Shanghai
+cn-wuhan,China,Wuhan,30.5928,114.3055,Asia/Shanghai
+cn-tianjin,China,Tianjin,39.3434,117.3616,Asia/Shanghai
+cn-suzhou,China,Suzhou,31.2990,120.5853,Asia/Shanghai
+cn-wenzhou,China,Wenzhou,27.9938,120.6994,Asia/Shanghai
+br-sao-paulo,Brasil,São Paulo,-23.5505,-46.6333,America/Sao_Paulo
+cn-zhengzhou,China,Zhengzhou,34.7466,113.6253,Asia/Shanghai
+cn-guangzhou,China,Guangzhou,23.1291,113.2644,Asia/Shanghai
+br-salvador,Brasil,Salvador,-12.9777,-38.5016,America/Bahia
+cn-fuzhou,China,Fuzhou,26.0745,119.2965,Asia/Shanghai
+cn-hangzhou,China,Hangzhou,30.2741,120.1551,Asia/Shanghai
+gb-london,United Kingdom,London,51.5074,-0.1278,Europe/London
+cn-nanjing,China,Nanjing,32.0603,118.7969,Asia/Shanghai
+es-madrid,Spain,Madrid,40.4168,-3.7038,Europe/Madrid
+us-los-angeles,United States,Los Angeles,34.0522,-118.2437,America/Los_Angeles
+cn-harbin,China,Harbin,45.8038,126.5350,Asia/Shanghai
+cn-shantou,China,Shan Tou,23.3540,116.6819,Asia/Shanghai
+kr-busan,South Korea,Busan,35.1796,129.0756,Asia/Seoul
+cn-chongqing,China,Chongqing,29.5630,106.5516,Asia/Shanghai
+cn-handan,China,Handan,36.6256,114.5391,Asia/Shanghai
+cn-xian,China,Xi'an,34.3416,108.9398,Asia/Shanghai
+us-houston,United States,Houston,29.7604,-95.3698,America/Chicago

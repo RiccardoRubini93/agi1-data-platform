@@ -74,6 +74,16 @@ I test usano uno storage finto e `responses`: nessuna rete, nessuna chiamata GCP
 
 Il piano free consente 60 chiamate al minuto e 1.000.000 al mese; una run completa fa 10 chiamate per endpoint. Il forecast free ha passo di 3 ore su 5 giorni. Verificare i limiti aggiornati sul sito OpenWeather.
 
+## Città TheLook
+
+`thelook_cities.csv` elenca le 30 città con più utenti del dataset pubblico `bigquery-public-data.thelook_ecommerce`, per collegare meteo e ordini. Colonne: `city_id,thelook_country,thelook_city,lat,lon,timezone`. È un seed: la function lo leggerà in una card successiva (DP-021), accanto alle 10 città italiane di `cities.csv`.
+
+- **Chiave di join:** (`thelook_country`, `thelook_city`) corrisponde a `users.country` e `users.city` di TheLook, scritti identici (anche "Brasil", "São Paulo", "Xi'an", "Shan Tou"). Le lat/lon di TheLook per la Cina sono false, quindi qui si usano coordinate reali del centro città.
+- **`city_id`:** slug ASCII con prefisso ISO2 del paese (`cn-shanghai`, `br-sao-paulo`); non collide con gli id senza prefisso di `cities.csv`.
+- **Fonte coordinate:** centri città da Wikipedia / GeoNames (conoscenza nota, nessuna chiamata di rete), 4 decimali. `timezone` è un nome IANA (Salvador: `America/Bahia`, tutta la Cina: `Asia/Shanghai`, Houston: `America/Chicago`).
+- **Omonimie:** "Fuzhou" è Fuzhou (Fujian), capoluogo con circa 8 milioni di abitanti, più grande di Fuzhou (Jiangxi). "Shan Tou" è Shantou (Guangdong).
+- **Test:** `tests/ingestion/openweathermap/test_thelook_cities.py` (offline) controlla numero righe, id, coppie attese, range e bounding box per paese, fusi IANA.
+
 ## Attribuzione
 
 Weather data © OpenWeather. I dati sono rilasciati con licenza ODbL: attribuzione obbligatoria, e le risposte reali non vanno committate nel repo (le fixture dei test sono sintetiche).
