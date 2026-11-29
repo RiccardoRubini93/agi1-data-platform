@@ -31,3 +31,18 @@ module "platform" {
   plan_sa_email        = "agi1-tf-plan-dev@${var.project_id}.iam.gserviceaccount.com"
   plan_sa_dataset_role = "roles/bigquery.dataViewer"
 }
+
+module "owm_function" {
+  source             = "../../modules/owm_function"
+  project_id         = var.project_id
+  env                = "dev"
+  region             = "europe-west3"
+  source_dir         = "${path.module}/../../../pipelines/ingestion/openweathermap"
+  source_bucket      = "${var.project_id}-agi1-fn-src-dev"
+  landing_bucket     = "${var.project_id}-agi1-landing-dev"
+  runtime_sa_email   = "agi1-owm-fn-dev@${var.project_id}.iam.gserviceaccount.com"
+  scheduler_sa_email = "agi1-scheduler-dev@${var.project_id}.iam.gserviceaccount.com"
+  build_sa_email     = "agi1-fn-build-dev@${var.project_id}.iam.gserviceaccount.com"
+  docker_repository  = "projects/${var.project_id}/locations/europe-west3/repositories/agi1-fn-dev"
+  api_key_secret_id  = "agi1-owm-api-key-dev"
+}
