@@ -1,3 +1,4 @@
+import csv
 import importlib.util
 import json
 import logging
@@ -15,6 +16,16 @@ from conftest import CURRENT_URL, FAKE_KEY, FORECAST_URL, current_payload, forec
 FIXED_NOW = datetime(2026, 3, 5, 7, 30, 15, tzinfo=timezone.utc)
 BUCKET = "test-landing-bucket"
 PKG_DIR = Path(fn_main.__file__).parent
+
+
+def _seed_count(name):
+    with open(PKG_DIR / name, encoding="utf-8", newline="") as f:
+        return len(list(csv.DictReader(f)))
+
+
+N_ITALIAN = _seed_count("cities.csv")
+N_THELOOK = _seed_count("thelook_cities.csv")
+N_CITIES = N_ITALIAN + N_THELOOK
 
 
 class FakeRequest:
@@ -79,8 +90,8 @@ def test_success_writes_one_object_per_endpoint(storage, env, caplog):
 
     assert status == 200
     assert body["endpoints"] == {
-        "current": {"ok": 40, "ko": 0},
-        "forecast": {"ok": 40, "ko": 0},
+        "current": {"ok": N_CITIES, "ko": 0},
+        "forecast": {"ok": N_CITIES, "ko": 0},
     }
     assert storage.buckets == [BUCKET, BUCKET]
     assert len(storage.uploads) == 2
@@ -91,7 +102,7 @@ def test_success_writes_one_object_per_endpoint(storage, env, caplog):
         )
         assert up["if_generation_match"] == 0
         rows = [json.loads(line) for line in up["data"].splitlines()]
-        assert len(rows) == 40
+        assert len(rows) == N_CITIES
         assert {r["endpoint"] for r in rows} == {endpoint}
         assert {r["run_id"] for r in rows} == {run_id}
         assert set(rows[0]) == {"city_id", "endpoint", "ingested_at", "run_id", "payload"}
@@ -126,8 +137,8 @@ def test_partial_failure_returns_500_and_logs_no_key(storage, env, caplog):
     _mock_owm(current_status=401)
     body, status = fn_main.owm_ingest(BOTH)
     assert status == 500
-    assert body["endpoints"]["current"] == {"ok": 0, "ko": 40}
-    assert body["endpoints"]["forecast"] == {"ok": 40, "ko": 0}
+    assert body["endpoints"]["current"] == {"ok": 0, "ko": N_CITIES}
+    assert body["endpoints"]["forecast"] == {"ok": N_CITIES, "ko": 0}
     assert [u["name"].split("/")[1] for u in storage.uploads] == ["forecast"]
     assert FAKE_KEY not in caplog.text
     assert FAKE_KEY not in json.dumps(body)
@@ -191,7 +202,7 @@ def test_default_run_outside_06_rome_fetches_current_only(storage, env, monkeypa
     body, status = fn_main.owm_ingest(None)
     assert status == 200
     assert list(body["endpoints"]) == ["current"]
-    assert len(responses.calls) == 40  # one call per city, throttled at 1 call/s: ~40 s
+    assert len(responses.calls) == N_CITIES  # one call per city, throttled at 1 call/s
     assert [u["name"].split("/")[1] for u in storage.uploads] == ["current"]
 
 
@@ -209,8 +220,9 @@ def test_forecast_included_at_06_rome_dst_aware(storage, env, monkeypatch, when)
     body, status = fn_main.owm_ingest(None)
     assert status == 200
     assert list(body["endpoints"]) == ["current", "forecast"]
-    assert len(responses.calls) == 80  # ~80 s at 1 call/s, below the 300 s timeout
-    assert len(_calls(CURRENT_URL)) == 40 and len(_calls(FORECAST_URL)) == 40
+    assert len(responses.calls) == 2 * N_CITIES
+    assert 2 * N_CITIES <= 300  # at 1 call/s, below the 300 s timeout
+    assert len(_calls(CURRENT_URL)) == N_CITIES and len(_calls(FORECAST_URL)) == N_CITIES
 
 
 @responses.activate
@@ -241,7 +253,7 @@ def test_endpoints_param_forces_selection(storage, env, monkeypatch):
     _at(monkeypatch, datetime(2026, 1, 15, 6, 0, tzinfo=timezone.utc))  # 07:00 Rome
     body, _ = fn_main.owm_ingest(FakeRequest(endpoints="current,forecast"))
     assert list(body["endpoints"]) == ["current", "forecast"]
-    assert len(_calls(FORECAST_URL)) == 40
+    assert len(_calls(FORECAST_URL)) == N_CITIES
 
 
 @responses.activate
@@ -259,10 +271,10 @@ def test_thelook_fields_only_on_thelook_cities(storage, env, caplog):
     assert status == 200
     for up in storage.uploads:
         rows = [json.loads(line) for line in up["data"].splitlines()]
-        assert len(rows) == 40
+        assert len(rows) == N_CITIES
         italian = [r for r in rows if "-" not in r["city_id"]]
         thelook = [r for r in rows if "-" in r["city_id"]]
-        assert len(italian) == 10 and len(thelook) == 30
+        assert len(italian) == N_ITALIAN and len(thelook) == N_THELOOK
         base = {"city_id", "endpoint", "ingested_at", "run_id", "payload"}
         assert all(set(r) == base for r in italian)
         assert all(set(r) == base | {"thelook_country", "thelook_city", "timezone"} for r in thelook)

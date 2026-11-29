@@ -60,9 +60,9 @@ def test_reads_expected_staging_view():
 
 def test_seed_cities_with_timezone():
     cities = seed()
-    assert len(cities) == 30
+    assert len(cities) == len({c["city_id"] for c in cities}) > 0
     sql = render()
-    assert sql.count("STRUCT(") == 30
+    assert sql.count("STRUCT(") == len(cities)
     for c in cities:
         row = next(line for line in sql.splitlines() if json.dumps(c["city_id"]) + " AS city_id" in line)
         assert json.dumps(c["thelook_country"], ensure_ascii=False) + " AS thelook_country" in row

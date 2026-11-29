@@ -39,6 +39,20 @@ EXPECTED_PAIRS = [
     ("China", "Handan"),
     ("China", "Xi'an"),
     ("United States", "Houston"),
+    ("France", "Paris"),
+    ("France", "Marseille"),
+    ("France", "Toulouse"),
+    ("Germany", "Berlin"),
+    ("Germany", "Hamburg"),
+    ("Germany", "München"),
+    ("Australia", "Sydney"),
+    ("Australia", "Melbourne"),
+    ("Australia", "Brisbane"),
+    ("Belgium", "Antwerp"),
+    ("Belgium", "Ghent"),
+    ("Belgium", "Brussels"),
+    ("Poland", "Bogatynia"),
+    ("Poland", "Gorzów Wielkopolski"),
 ]
 
 # country: (lat_min, lat_max, lon_min, lon_max), box larghe
@@ -50,6 +64,11 @@ BOXES = {
     "Brasil": (-34, 6, -74, -34),
     "United Kingdom": (49, 61, -9, 2),
     "Spain": (35, 44, -10, 5),
+    "France": (41, 52, -6, 10),
+    "Germany": (47, 55, 5, 16),
+    "Australia": (-44, -10, 112, 154),
+    "Belgium": (49, 52, 2, 7),
+    "Poland": (49, 55, 14, 24),
 }
 
 
@@ -69,10 +88,10 @@ def test_header():
     assert header == ["city_id", "thelook_country", "thelook_city", "lat", "lon", "timezone"]
 
 
-def test_thirty_rows_unique_ids(rows):
-    assert len(rows) == 30
+def test_rows_match_expected_and_unique_ids(rows):
+    assert len(rows) == len(EXPECTED_PAIRS) == 44
     ids = [r["city_id"] for r in rows]
-    assert len(set(ids)) == 30
+    assert len(set(ids)) == len(rows)
     assert all(i.isascii() and i == i.lower() and " " not in i for i in ids)
 
 
@@ -109,6 +128,19 @@ def test_country_bounding_boxes(rows):
         assert lon_min <= float(r["lon"]) <= lon_max, r["city_id"]
 
 
+def test_new_countries_ids_and_timezones(rows):
+    by_id = {r["city_id"]: r for r in rows}
+    assert by_id["de-munchen"]["thelook_city"] == "München"
+    assert by_id["pl-gorzow-wielkopolski"]["thelook_city"] == "Gorzów Wielkopolski"
+    assert by_id["au-sydney"]["timezone"] == "Australia/Sydney"
+    assert by_id["au-melbourne"]["timezone"] == "Australia/Melbourne"
+    assert by_id["au-brisbane"]["timezone"] == "Australia/Brisbane"
+    assert {by_id[i]["timezone"] for i in by_id if i.startswith("be-")} == {"Europe/Brussels"}
+    assert {by_id[i]["timezone"] for i in by_id if i.startswith("pl-")} == {"Europe/Warsaw"}
+    for r in rows:
+        assert r["city_id"].split("-")[0].isalpha() and len(r["city_id"].split("-")[0]) == 2
+
+
 def test_not_thelook_fake_coordinates(rows):
     by_city = {r["thelook_city"]: r for r in rows}
     assert float(by_city["Shanghai"]["lon"]) > 121
@@ -120,7 +152,8 @@ def test_load_cities_is_union_with_unique_ids():
 
     cities = core.load_cities()
     ids = [c["city_id"] for c in cities]
-    assert len(cities) == 40 and len(set(ids)) == 40
+    assert len(cities) == len(_read("cities.csv")) + len(_read("thelook_cities.csv"))
+    assert len(set(ids)) == len(cities)
 
 
 def test_load_cities_duplicate_city_id_is_an_error(tmp_path):
