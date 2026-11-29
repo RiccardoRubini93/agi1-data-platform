@@ -130,3 +130,45 @@ resource "google_bigquery_table" "owm_raw" {
     }
   }
 }
+
+# ---------------------------------------------------------------------------
+# DP-014: staging views over the raw external tables (deduplicated).
+# SQL lives in sql/*.sql and is rendered with templatefile().
+# ---------------------------------------------------------------------------
+
+locals {
+  dp014_labels = merge(local.labels, { card = "dp-014" })
+
+  # view name -> SQL file under sql/
+  staging_views = {
+    stg_owm__current_weather = {
+      file        = "stg_owm__current_weather.sql"
+      description = "OpenWeatherMap current weather, one row per (city_id, observed_at), latest ingestion wins. Filter on dt to prune partitions. Weather data © OpenWeather (ODbL)."
+    }
+    stg_owm__forecast_3h = {
+      file        = "stg_owm__forecast_3h.sql"
+      description = "OpenWeatherMap 3-hourly forecast, one row per (city_id, dt, forecast_for), latest ingestion wins. Filter on dt to prune partitions. Weather data © OpenWeather (ODbL)."
+    }
+  }
+}
+
+resource "google_bigquery_table" "staging_view" {
+  for_each = local.staging_views
+
+  project             = var.project_id
+  dataset_id          = google_bigquery_dataset.layer["staging"].dataset_id
+  table_id            = each.key
+  description         = each.value.description
+  labels              = local.dp014_labels
+  deletion_protection = false
+
+  view {
+    use_legacy_sql = false
+    query = templatefile("${path.module}/sql/${each.value.file}", {
+      project_id  = var.project_id
+      raw_dataset = google_bigquery_dataset.layer["raw"].dataset_id
+    })
+  }
+
+  depends_on = [google_bigquery_table.owm_raw]
+}
