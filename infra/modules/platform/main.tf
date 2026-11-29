@@ -258,3 +258,43 @@ resource "google_bigquery_table" "mart_fact_view" {
     google_bigquery_table.staging_view,
   ]
 }
+
+# ---------------------------------------------------------------------------
+# DP-023: daily weather per TheLook city (local day in the city timezone).
+# City keys, lat/lon and timezone come from thelook_cities.csv (seed, DP-020).
+# ---------------------------------------------------------------------------
+
+locals {
+  dp023_labels = merge(local.labels, { card = "dp-023" })
+
+  thelook_cities = [
+    for c in csvdecode(file("${path.module}/../../../pipelines/ingestion/openweathermap/thelook_cities.csv")) : {
+      city_id         = c.city_id
+      thelook_country = c.thelook_country
+      thelook_city    = c.thelook_city
+      lat             = tonumber(c.lat)
+      lon             = tonumber(c.lon)
+      timezone        = c.timezone
+    }
+  ]
+}
+
+resource "google_bigquery_table" "mart_weather_daily_city_view" {
+  project             = var.project_id
+  dataset_id          = google_bigquery_dataset.layer["mart"].dataset_id
+  table_id            = "fct_weather_daily_city"
+  description         = "Daily weather aggregates per TheLook city (one row per city_id, local_date in the city timezone; hourly observations deduplicated). Join key: thelook_country, thelook_city. Weather data © OpenWeather (ODbL)."
+  labels              = local.dp023_labels
+  deletion_protection = false
+
+  view {
+    use_legacy_sql = false
+    query = templatefile("${path.module}/sql/fct_weather_daily_city.sql", {
+      project_id      = var.project_id
+      staging_dataset = google_bigquery_dataset.layer["staging"].dataset_id
+      thelook_cities  = local.thelook_cities
+    })
+  }
+
+  depends_on = [google_bigquery_table.staging_view]
+}

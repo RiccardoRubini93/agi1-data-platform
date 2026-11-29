@@ -18,7 +18,9 @@ SELECT
   weather_description,
   dt,
   ingested_at,
-  run_id
+  run_id,
+  rain_1h_mm,
+  snow_1h_mm
 FROM (
   SELECT
     city_id,
@@ -38,6 +40,9 @@ FROM (
     LAX_INT64(JSON_QUERY(payload, '$.weather[0].id')) AS weather_id,
     JSON_VALUE(payload, '$.weather[0].main') AS weather_main,
     JSON_VALUE(payload, '$.weather[0].description') AS weather_description,
+    -- rain/snow volume (mm) of the last hour; the keys are absent when it does not rain/snow
+    LAX_FLOAT64(JSON_QUERY(payload, '$.rain."1h"')) AS rain_1h_mm,
+    LAX_FLOAT64(JSON_QUERY(payload, '$.snow."1h"')) AS snow_1h_mm,
     ROW_NUMBER() OVER (
       PARTITION BY city_id, LAX_INT64(JSON_QUERY(payload, '$.dt'))
       ORDER BY ingested_at DESC, run_id DESC
