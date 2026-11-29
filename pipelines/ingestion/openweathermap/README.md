@@ -1,6 +1,6 @@
 # Ingestion OpenWeatherMap
 
-Client Python per le API gratuite di OpenWeatherMap: meteo corrente (`/data/2.5/weather`) e previsioni a 5 giorni / 3 ore (`/data/2.5/forecast`) per le 10 città in `cities.csv`. Scrive file NDJSON con il layout del bucket landing. Non usa GCP: upload e load in BigQuery arriveranno con una card successiva.
+Client Python per le API gratuite di OpenWeatherMap: meteo corrente (`/data/2.5/weather`) e previsioni a 5 giorni / 3 ore (`/data/2.5/forecast`) per le 10 città in `cities.csv`. Scrive file NDJSON con il layout del bucket landing. La CLI scrive su disco; l'entry point Cloud Function (`main.py`) scrive su GCS. Il deploy della function è una card separata.
 
 ## Output
 
@@ -30,6 +30,39 @@ python -m pipelines.ingestion.openweathermap --endpoint forecast --out-dir /tmp/
 ```
 
 Test (senza rete e senza chiave): `pip install -r pipelines/ingestion/openweathermap/requirements-dev.txt && python -m pytest -q`.
+
+## Cloud Function
+
+Entry point HTTP `owm_ingest` in `main.py` (functions-framework). Una invocazione esegue `current` e `forecast` per tutte le città di `cities.csv` e scrive un nuovo oggetto per endpoint:
+
+```
+gs://$LANDING_BUCKET/openweathermap/<endpoint>/dt=YYYY-MM-DD/hour=HH/run-<run_id>.ndjson
+```
+
+Gli oggetti sono creati con `if_generation_match=0` (mai sovrascritti): basta il ruolo `objectCreator`. La logica città x endpoint e il layout sono condivisi con la CLI (`core.py`).
+
+| Variabile | Contenuto |
+|---|---|
+| `LANDING_BUCKET` | nome del bucket landing, senza `gs://` |
+| `OWM_API_KEY` | chiave OpenWeatherMap (in cloud iniettata da Secret Manager) |
+
+Se una delle due manca la risposta è 500 con il solo nome della variabile. Risposta: 200 con `{"run_id": "…", "endpoints": {"current": {"ok": 10, "ko": 0}, "forecast": {"ok": 10, "ko": 0}}}` se tutte le città riescono, altrimenti 500 con gli stessi conteggi. Una run completa fa 20 chiamate a OWM (circa 20 s per il throttle a 1 chiamata/s).
+
+Il sorgente deployato è la cartella di questo package (`main.py` top-level, `requirements.txt` con versioni fissate).
+
+### Prova locale
+
+Scrive davvero su GCS e chiama OWM: usare un bucket di prova e credenziali proprie (ADC con permesso di creazione oggetti). Non committare la chiave.
+
+```bash
+pip install -r pipelines/ingestion/openweathermap/requirements.txt
+export OWM_API_KEY=<la-tua-chiave> LANDING_BUCKET=<bucket-di-prova>
+functions-framework --source pipelines/ingestion/openweathermap/main.py --target owm_ingest --port 8080
+# in un altro terminale
+curl -s -X POST localhost:8080
+```
+
+I test usano uno storage finto e `responses`: nessuna rete, nessuna chiamata GCP.
 
 ## Comportamento del client
 
