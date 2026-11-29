@@ -8,6 +8,7 @@ terraform.tfstate.d/
 *.tfplan
 tfplan
 crash.log
+infra/modules/owm_function/.build/
 
 # Credenziali: non devono MAI finire nel repo (repo pubblico)
 .env
