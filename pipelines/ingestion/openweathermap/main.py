@@ -11,6 +11,7 @@ import logging
 import os
 import uuid
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import functions_framework
 
@@ -26,6 +27,27 @@ log = logging.getLogger("openweathermap")
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+FORECAST_LOCAL_HOUR = 6  # Europe/Rome: the forecast is fetched once a day, at 06:xx
+LOCAL_TZ = ZoneInfo("Europe/Rome")
+
+
+def _select_endpoints(request, now: datetime) -> tuple[str, ...] | None:
+    """Endpoints to run: ?endpoints=a,b forces them, else current (+ forecast at 06 Rome).
+
+    Returns None when the parameter holds an unknown endpoint.
+    """
+    args = getattr(request, "args", None)
+    raw = args.get("endpoints") if args else None
+    if raw:
+        wanted = [e.strip() for e in raw.split(",") if e.strip()]
+        if not wanted or any(e not in ENDPOINTS for e in wanted):
+            return None
+        return tuple(e for e in ENDPOINTS if e in wanted)
+    if now.astimezone(LOCAL_TZ).hour == FORECAST_LOCAL_HOUR:
+        return ENDPOINTS
+    return ("current",)
 
 
 def _storage_client():
@@ -52,14 +74,18 @@ def owm_ingest(request):
     if missing:
         return {"error": f"missing environment variables: {', '.join(missing)}"}, 500
 
+    ingested_at = _utcnow()  # one timestamp per run: it also drives the partition path
+    endpoints = _select_endpoints(request, ingested_at)
+    if endpoints is None:
+        return {"error": f"invalid endpoints parameter, allowed: {', '.join(ENDPOINTS)}"}, 400
+
     client = OwmClient(api_key)
     cities = load_cities()
     run_id = uuid.uuid4().hex
-    ingested_at = _utcnow()  # one timestamp per run: it also drives the partition path
 
     results: dict[str, dict] = {}
     all_ok = True
-    for endpoint in ENDPOINTS:
+    for endpoint in endpoints:
         rows, failed = collect_rows(client, endpoint, cities, run_id, ingested_at)
         result = {"ok": len(rows), "ko": len(failed)}
         if failed:

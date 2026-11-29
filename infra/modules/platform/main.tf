@@ -121,8 +121,10 @@ resource "google_bigquery_table" "owm_raw" {
   external_data_configuration {
     source_format = "NEWLINE_DELIMITED_JSON"
     autodetect    = false
-    source_uris   = ["gs://${local.landing_bucket}/openweathermap/${each.key}/*"]
-    schema        = local.owm_raw_schema
+    # TheLook city rows carry extra fields (thelook_country, thelook_city, timezone) that raw does not expose.
+    ignore_unknown_values = true
+    source_uris           = ["gs://${local.landing_bucket}/openweathermap/${each.key}/*"]
+    schema                = local.owm_raw_schema
 
     hive_partitioning_options {
       mode              = "CUSTOM"

@@ -91,7 +91,7 @@ def test_unknown_city_exits_2(tmp_path, api_key, capsys):
 
 
 def test_cities_csv_has_ten_italian_cities():
-    cities = cli.load_cities()
+    cities = cli.load_cities((cli.CITIES_CSV,))
     assert len(cities) == 10
     assert list(cities[0]) == ["city_id", "name", "country", "lat", "lon"]
     assert {c["country"] for c in cities} == {"IT"}

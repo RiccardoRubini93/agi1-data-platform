@@ -1,6 +1,6 @@
 # Ingestion OpenWeatherMap
 
-Client Python per le API gratuite di OpenWeatherMap: meteo corrente (`/data/2.5/weather`) e previsioni a 5 giorni / 3 ore (`/data/2.5/forecast`) per le 10 città in `cities.csv`. Scrive file NDJSON con il layout del bucket landing. La CLI scrive su disco; l'entry point Cloud Function (`main.py`) scrive su GCS. Il deploy della function è una card separata.
+Client Python per le API gratuite di OpenWeatherMap: meteo corrente (`/data/2.5/weather`) e previsioni a 5 giorni / 3 ore (`/data/2.5/forecast`) per le 40 città dei seed: le 10 italiane in `cities.csv` e le 30 di TheLook in `thelook_cities.csv`. Scrive file NDJSON con il layout del bucket landing. La CLI scrive su disco; l'entry point Cloud Function (`main.py`) scrive su GCS. Il deploy della function è una card separata.
 
 ## Output
 
@@ -33,11 +33,15 @@ Test (senza rete e senza chiave): `pip install -r pipelines/ingestion/openweathe
 
 ## Cloud Function
 
-Entry point HTTP `owm_ingest` in `main.py` (functions-framework). Una invocazione esegue `current` e `forecast` per tutte le città di `cities.csv` e scrive un nuovo oggetto per endpoint:
+Entry point HTTP `owm_ingest` in `main.py` (functions-framework). Una invocazione scarica per tutte le 40 città (`cities.csv` + `thelook_cities.csv`) i soli endpoint selezionati e scrive un nuovo oggetto per endpoint:
 
 ```
 gs://$LANDING_BUCKET/openweathermap/<endpoint>/dt=YYYY-MM-DD/hour=HH/run-<run_id>.ndjson
 ```
+
+**Quali endpoint.** `current` a ogni invocazione (lo Scheduler orario è la card DP-022). `forecast` solo se l'ora locale `Europe/Rome` dell'invocazione è 06 (06:00-06:59, ora legale compresa), cioè una volta al giorno. Il parametro `?endpoints=` forza la scelta, per i lanci manuali: `?endpoints=current,forecast` li esegue entrambi, `?endpoints=current` solo il current; un valore sconosciuto dà 400 senza chiamare OWM.
+
+**Campi delle righe.** Le righe delle città italiane non cambiano. Quelle delle città TheLook aggiungono `thelook_country`, `thelook_city` e `timezone` (e non hanno `name` né `country`). Un `city_id` duplicato tra i due seed è un errore (`ValueError`).
 
 Gli oggetti sono creati con `if_generation_match=0` (mai sovrascritti): basta il ruolo `objectCreator`. La logica città x endpoint e il layout sono condivisi con la CLI (`core.py`).
 
@@ -46,7 +50,7 @@ Gli oggetti sono creati con `if_generation_match=0` (mai sovrascritti): basta il
 | `LANDING_BUCKET` | nome del bucket landing, senza `gs://` |
 | `OWM_API_KEY` | chiave OpenWeatherMap (in cloud iniettata da Secret Manager) |
 
-Se una delle due manca la risposta è 500 con il solo nome della variabile. Risposta: 200 con `{"run_id": "…", "endpoints": {"current": {"ok": 10, "ko": 0}, "forecast": {"ok": 10, "ko": 0}}}` se tutte le città riescono, altrimenti 500 con gli stessi conteggi. Una run completa fa 20 chiamate a OWM (circa 20 s per il throttle a 1 chiamata/s).
+Se una delle due manca la risposta è 500 con il solo nome della variabile. Risposta: 200 con `{"run_id": "…", "endpoints": {"current": {"ok": 40, "ko": 0}}}` (più `forecast` se eseguito) se tutte le città riescono, altrimenti 500 con gli stessi conteggi. Una run solo current fa 40 chiamate a OWM (circa 40 s per il throttle a 1 chiamata/s), con il forecast 80 (circa 80 s), dentro il timeout di 300 s.
 
 Il sorgente deployato è la cartella di questo package (`main.py` top-level, `requirements.txt` con versioni fissate).
 
@@ -72,11 +76,11 @@ I test usano uno storage finto e `responses`: nessuna rete, nessuna chiamata GCP
 
 ## Limiti del piano free
 
-Il piano free consente 60 chiamate al minuto e 1.000.000 al mese; una run completa fa 10 chiamate per endpoint. Il forecast free ha passo di 3 ore su 5 giorni. Verificare i limiti aggiornati sul sito OpenWeather.
+Il piano free consente 60 chiamate al minuto e 1.000.000 al mese; una run fa 40 chiamate per endpoint; con current orario (24 x 40) e forecast giornaliero (40) sono circa 1.000 chiamate al giorno. Il forecast free ha passo di 3 ore su 5 giorni. Verificare i limiti aggiornati sul sito OpenWeather.
 
 ## Città TheLook
 
-`thelook_cities.csv` elenca le 30 città con più utenti del dataset pubblico `bigquery-public-data.thelook_ecommerce`, per collegare meteo e ordini. Colonne: `city_id,thelook_country,thelook_city,lat,lon,timezone`. È un seed: la function lo leggerà in una card successiva (DP-021), accanto alle 10 città italiane di `cities.csv`.
+`thelook_cities.csv` elenca le 30 città con più utenti del dataset pubblico `bigquery-public-data.thelook_ecommerce`, per collegare meteo e ordini. Colonne: `city_id,thelook_country,thelook_city,lat,lon,timezone`. È un seed letto dalla function (DP-021) accanto a `cities.csv`; il file è incluso nello zip del sorgente in `infra/modules/owm_function/main.tf`. Il piano free non ha storico (ADR 0004): si raccoglie da oggi in avanti.
 
 - **Chiave di join:** (`thelook_country`, `thelook_city`) corrisponde a `users.country` e `users.city` di TheLook, scritti identici (anche "Brasil", "São Paulo", "Xi'an", "Shan Tou"). Le lat/lon di TheLook per la Cina sono false, quindi qui si usano coordinate reali del centro città.
 - **`city_id`:** slug ASCII con prefisso ISO2 del paese (`cn-shanghai`, `br-sao-paulo`); non collide con gli id senza prefisso di `cities.csv`.
