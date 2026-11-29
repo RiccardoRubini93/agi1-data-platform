@@ -172,3 +172,87 @@ resource "google_bigquery_table" "staging_view" {
 
   depends_on = [google_bigquery_table.owm_raw]
 }
+
+# ---------------------------------------------------------------------------
+# DP-015: mart views for ad hoc queries (dimension and facts, ADR 0002).
+# dim_city is generated from the ingestion cities.csv (single source of truth);
+# the facts join it, so they are a separate resource that depends on it.
+# Column descriptions are not set in "schema": on views the provider would
+# need the full column list and types kept in sync with the SQL by hand.
+# ---------------------------------------------------------------------------
+
+locals {
+  dp015_labels = merge(local.labels, { card = "dp-015" })
+
+  cities = [
+    for c in csvdecode(file("${path.module}/../../../pipelines/ingestion/openweathermap/cities.csv")) : {
+      city_id = c.city_id
+      name    = c.name
+      country = c.country
+      lat     = tonumber(c.lat)
+      lon     = tonumber(c.lon)
+    }
+  ]
+
+  mart_dim_views = {
+    dim_city = {
+      file        = "dim_city.sql"
+      description = "Dimension of the monitored cities (city_id, name, country, lat, lon), generated from pipelines/ingestion/openweathermap/cities.csv. Weather data © OpenWeather (ODbL)."
+    }
+  }
+
+  mart_fact_views = {
+    fct_weather_daily = {
+      file        = "fct_weather_daily.sql"
+      description = "Last current-weather observation of each day per city (one row per city_id, dt), with city name. Filter on dt to prune partitions. Weather data © OpenWeather (ODbL)."
+    }
+    fct_forecast_latest = {
+      file        = "fct_forecast_latest.sql"
+      description = "3-hourly forecast slots of the most recent issue per city (issued_dt = latest dt), with city name. Weather data © OpenWeather (ODbL)."
+    }
+  }
+
+  mart_sql_vars = {
+    project_id      = var.project_id
+    staging_dataset = google_bigquery_dataset.layer["staging"].dataset_id
+    mart_dataset    = google_bigquery_dataset.layer["mart"].dataset_id
+    cities          = local.cities
+  }
+}
+
+resource "google_bigquery_table" "mart_dim_view" {
+  for_each = local.mart_dim_views
+
+  project             = var.project_id
+  dataset_id          = google_bigquery_dataset.layer["mart"].dataset_id
+  table_id            = each.key
+  description         = each.value.description
+  labels              = local.dp015_labels
+  deletion_protection = false
+
+  view {
+    use_legacy_sql = false
+    query          = templatefile("${path.module}/sql/${each.value.file}", local.mart_sql_vars)
+  }
+}
+
+resource "google_bigquery_table" "mart_fact_view" {
+  for_each = local.mart_fact_views
+
+  project             = var.project_id
+  dataset_id          = google_bigquery_dataset.layer["mart"].dataset_id
+  table_id            = each.key
+  description         = each.value.description
+  labels              = local.dp015_labels
+  deletion_protection = false
+
+  view {
+    use_legacy_sql = false
+    query          = templatefile("${path.module}/sql/${each.value.file}", local.mart_sql_vars)
+  }
+
+  depends_on = [
+    google_bigquery_table.mart_dim_view,
+    google_bigquery_table.staging_view,
+  ]
+}
