@@ -48,3 +48,85 @@ locals {
     managed_by = "terraform"
   }
 }
+
+# ---------------------------------------------------------------------------
+# DP-013: BigQuery datasets (raw, staging, mart) and raw external tables.
+# Raw tables are external tables over the landing bucket (ADR 0002): no load
+# jobs, no copies. Staging and mart will only hold views (DP-014, DP-015).
+#
+# NOTE: external tables read the GCS files with the credentials of whoever runs
+# the query, also when the query goes through a view in staging or mart.
+# Anyone querying these tables (directly or via views) must therefore be able
+# to read the landing bucket (storage.objects.get/list on local.landing_bucket),
+# in addition to BigQuery access on the dataset. A new consumer (service
+# account, dashboard) needs a grant on the bucket.
+# ---------------------------------------------------------------------------
+
+locals {
+  dp013_labels = merge(local.labels, { card = "dp-013" })
+
+  datasets = {
+    raw     = "External tables over the landing bucket (OpenWeatherMap NDJSON). Weather data © OpenWeather (ODbL)."
+    staging = "Cleaned and deduplicated views over raw. Weather data © OpenWeather (ODbL)."
+    mart    = "Analytics views (dimensions and facts). Weather data © OpenWeather (ODbL)."
+  }
+
+  # endpoint folder in the landing bucket -> raw table name
+  owm_external_tables = {
+    current  = "owm_current_weather"
+    forecast = "owm_forecast_3h"
+  }
+
+  # payload is the untouched OpenWeather response: JSON keeps it whole, so an
+  # upstream format change loses nothing (ADR 0002, point 4).
+  owm_raw_schema = jsonencode([
+    { name = "city_id", type = "STRING", mode = "NULLABLE" },
+    { name = "endpoint", type = "STRING", mode = "NULLABLE" },
+    { name = "ingested_at", type = "TIMESTAMP", mode = "NULLABLE" },
+    { name = "run_id", type = "STRING", mode = "NULLABLE" },
+    { name = "payload", type = "JSON", mode = "NULLABLE" },
+  ])
+}
+
+resource "google_bigquery_dataset" "layer" {
+  for_each = local.datasets
+
+  project     = var.project_id
+  dataset_id  = "${local.dataset_prefix}_${each.key}"
+  location    = var.bigquery_location
+  description = each.value
+  labels      = local.dp013_labels
+}
+
+# Non-authoritative: keeps the owner role of the apply service account.
+resource "google_bigquery_dataset_iam_member" "plan_sa" {
+  for_each = google_bigquery_dataset.layer
+
+  project    = var.project_id
+  dataset_id = each.value.dataset_id
+  role       = var.plan_sa_dataset_role
+  member     = "serviceAccount:${var.plan_sa_email}"
+}
+
+resource "google_bigquery_table" "owm_raw" {
+  for_each = local.owm_external_tables
+
+  project             = var.project_id
+  dataset_id          = google_bigquery_dataset.layer["raw"].dataset_id
+  table_id            = each.value
+  description         = "OpenWeatherMap ${each.key} responses, external table over gs://${local.landing_bucket}/openweathermap/${each.key}/. Weather data © OpenWeather (ODbL)."
+  labels              = local.dp013_labels
+  deletion_protection = false
+
+  external_data_configuration {
+    source_format = "NEWLINE_DELIMITED_JSON"
+    autodetect    = false
+    source_uris   = ["gs://${local.landing_bucket}/openweathermap/${each.key}/*"]
+    schema        = local.owm_raw_schema
+
+    hive_partitioning_options {
+      mode              = "CUSTOM"
+      source_uri_prefix = "gs://${local.landing_bucket}/openweathermap/${each.key}/{dt:DATE}/{hour:INTEGER}"
+    }
+  }
+}
