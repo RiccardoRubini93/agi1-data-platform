@@ -1,6 +1,6 @@
 # Ingestion OpenWeatherMap
 
-Client Python per le API gratuite di OpenWeatherMap: meteo corrente (`/data/2.5/weather`) e previsioni a 5 giorni / 3 ore (`/data/2.5/forecast`) per le 40 città dei seed: le 10 italiane in `cities.csv` e le 30 di TheLook in `thelook_cities.csv`. Scrive file NDJSON con il layout del bucket landing. La CLI scrive su disco; l'entry point Cloud Function (`main.py`) scrive su GCS. Il deploy della function è una card separata.
+Client Python per le API gratuite di OpenWeatherMap: meteo corrente (`/data/2.5/weather`) e previsioni a 5 giorni / 3 ore (`/data/2.5/forecast`) per le 54 città dei seed: le 10 italiane in `cities.csv` e le 44 di TheLook in `thelook_cities.csv`. Scrive file NDJSON con il layout del bucket landing. La CLI scrive su disco; l'entry point Cloud Function (`main.py`) scrive su GCS. Il deploy della function è una card separata.
 
 ## Output
 
@@ -33,7 +33,7 @@ Test (senza rete e senza chiave): `pip install -r pipelines/ingestion/openweathe
 
 ## Cloud Function
 
-Entry point HTTP `owm_ingest` in `main.py` (functions-framework). Una invocazione scarica per tutte le 40 città (`cities.csv` + `thelook_cities.csv`) i soli endpoint selezionati e scrive un nuovo oggetto per endpoint:
+Entry point HTTP `owm_ingest` in `main.py` (functions-framework). Una invocazione scarica per tutte le 54 città (`cities.csv` + `thelook_cities.csv`) i soli endpoint selezionati e scrive un nuovo oggetto per endpoint:
 
 ```
 gs://$LANDING_BUCKET/openweathermap/<endpoint>/dt=YYYY-MM-DD/hour=HH/run-<run_id>.ndjson
@@ -50,7 +50,7 @@ Gli oggetti sono creati con `if_generation_match=0` (mai sovrascritti): basta il
 | `LANDING_BUCKET` | nome del bucket landing, senza `gs://` |
 | `OWM_API_KEY` | chiave OpenWeatherMap (in cloud iniettata da Secret Manager) |
 
-Se una delle due manca la risposta è 500 con il solo nome della variabile. Risposta: 200 con `{"run_id": "…", "endpoints": {"current": {"ok": 40, "ko": 0}}}` (più `forecast` se eseguito) se tutte le città riescono, altrimenti 500 con gli stessi conteggi. Una run solo current fa 40 chiamate a OWM (circa 40 s per il throttle a 1 chiamata/s), con il forecast 80 (circa 80 s), dentro il timeout di 300 s.
+Se una delle due manca la risposta è 500 con il solo nome della variabile. Risposta: 200 con `{"run_id": "…", "endpoints": {"current": {"ok": 54, "ko": 0}}}` (più `forecast` se eseguito) se tutte le città riescono, altrimenti 500 con gli stessi conteggi. Una run solo current fa 54 chiamate a OWM (circa 54 s per il throttle a 1 chiamata/s), con il forecast 108 (circa 108 s), dentro il timeout di 300 s.
 
 Il sorgente deployato è la cartella di questo package (`main.py` top-level, `requirements.txt` con versioni fissate).
 
@@ -76,17 +76,19 @@ I test usano uno storage finto e `responses`: nessuna rete, nessuna chiamata GCP
 
 ## Limiti del piano free
 
-Il piano free consente 60 chiamate al minuto e 1.000.000 al mese; una run fa 40 chiamate per endpoint; con current orario (24 x 40) e forecast giornaliero (40) sono circa 1.000 chiamate al giorno. Il forecast free ha passo di 3 ore su 5 giorni. Verificare i limiti aggiornati sul sito OpenWeather.
+Il piano free consente 60 chiamate al minuto e 1.000.000 al mese; una run fa 54 chiamate per endpoint; con current orario (24 x 54) e forecast giornaliero (54) sono 1.350 chiamate al giorno, circa 41.000 al mese. Il forecast free ha passo di 3 ore su 5 giorni. Verificare i limiti aggiornati sul sito OpenWeather.
 
 ## Città TheLook
 
-`thelook_cities.csv` elenca le 30 città con più utenti del dataset pubblico `bigquery-public-data.thelook_ecommerce`, per collegare meteo e ordini. Colonne: `city_id,thelook_country,thelook_city,lat,lon,timezone`. È un seed letto dalla function (DP-021) accanto a `cities.csv`; il file è incluso nello zip del sorgente in `infra/modules/owm_function/main.tf`. Il piano free non ha storico (ADR 0004): si raccoglie da oggi in avanti.
+`thelook_cities.csv` elenca 44 città del dataset pubblico `bigquery-public-data.thelook_ecommerce`: le 30 con più utenti (Cina, Corea, Giappone, USA, Brasile, UK, Spagna) più 14 di paesi europei e australiani (Francia, Germania, Australia, Belgio, Polonia, DP-024), per collegare meteo e ordini. Il seed contiene solo i nomi delle città, necessari alla chiave di join; nessuna tabella di TheLook è copiata in questo progetto. Colonne: `city_id,thelook_country,thelook_city,lat,lon,timezone`. È un seed letto dalla function (DP-021) accanto a `cities.csv`; il file è incluso nello zip del sorgente in `infra/modules/owm_function/main.tf`. Il piano free non ha storico (ADR 0004): si raccoglie da oggi in avanti.
 
 - **Chiave di join:** (`thelook_country`, `thelook_city`) corrisponde a `users.country` e `users.city` di TheLook, scritti identici (anche "Brasil", "São Paulo", "Xi'an", "Shan Tou"). Le lat/lon di TheLook per la Cina sono false, quindi qui si usano coordinate reali del centro città.
 - **`city_id`:** slug ASCII con prefisso ISO2 del paese (`cn-shanghai`, `br-sao-paulo`); non collide con gli id senza prefisso di `cities.csv`.
-- **Fonte coordinate:** centri città da Wikipedia / GeoNames (conoscenza nota, nessuna chiamata di rete), 4 decimali. `timezone` è un nome IANA (Salvador: `America/Bahia`, tutta la Cina: `Asia/Shanghai`, Houston: `America/Chicago`).
+- **Fonte coordinate:** centri città da Wikipedia / GeoNames (conoscenza nota, nessuna chiamata di rete), 4 decimali, valori arrotondati e verificati solo per plausibilità con bounding box per paese. `timezone` è un nome IANA (Salvador: `America/Bahia`, tutta la Cina: `Asia/Shanghai`, Houston: `America/Chicago`).
+- **Francia, Germania, Australia, Belgio, Polonia (DP-024):** `city_id` come sopra (`fr-paris`, `de-munchen`, `au-sydney`, `be-ghent`, `pl-bogatynia`, `pl-gorzow-wielkopolski`…). Nome con diacritici identico a TheLook (`München`, `Gorzów Wielkopolski`). Fusi: `Europe/Paris`, `Europe/Berlin`, `Europe/Brussels`, `Europe/Warsaw`, `Australia/Sydney`, `Australia/Melbourne`, `Australia/Brisbane`. Le 14 coppie sono state verificate presenti in `users` con una query di sola lettura (solo `country, city, COUNT(*)`).
+- **Poland:** Bogatynia e Gorzów Wielkopolski sono città piccole e il dataset è sintetico: il paese non è una vera "capitale meteo" per gli ordini, le coordinate sono quelle reali della città. "Schwedt/Oder", finita sotto Poland ma in realtà tedesca, è esclusa di proposito.
 - **Omonimie:** "Fuzhou" è Fuzhou (Fujian), capoluogo con circa 8 milioni di abitanti, più grande di Fuzhou (Jiangxi). "Shan Tou" è Shantou (Guangdong).
-- **Test:** `tests/ingestion/openweathermap/test_thelook_cities.py` (offline) controlla numero righe, id, coppie attese, range e bounding box per paese, fusi IANA.
+- **Test:** `tests/ingestion/openweathermap/test_thelook_cities.py` (offline) controlla numero righe, id, coppie attese, range e bounding box per paese (inclusi FR, DE, AU, BE, PL), fusi IANA.
 
 ## Attribuzione
 
