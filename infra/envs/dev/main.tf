@@ -44,4 +44,7 @@ module "owm_function" {
   scheduler_sa_email = "agi1-scheduler-dev@${var.project_id}.iam.gserviceaccount.com"
   build_sa_email     = "agi1-fn-build-dev@${var.project_id}.iam.gserviceaccount.com"
   docker_repository  = "projects/${var.project_id}/locations/europe-west3/repositories/agi1-fn-dev"
+  # Hourly at minute 5 (Europe/Rome): one invocation per hour, so the daily
+  # forecast (downloaded only at local hour 6) is fetched once.
+  schedule = "5 * * * *"
 }
