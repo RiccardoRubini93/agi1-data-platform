@@ -88,17 +88,16 @@ resource "google_cloud_scheduler_job" "owm" {
   name        = local.function_name
   project     = var.project_id
   region      = var.region
-  description = "Daily trigger of ${local.function_name}"
+  description = "Hourly trigger of ${local.function_name}"
   schedule    = var.schedule
   time_zone   = "Europe/Rome"
 
-  # Must exceed the function timeout. No retries: a retry would rewrite the
-  # cities that already succeeded.
+  # Must exceed the function timeout.
+  # No retry_config block on purpose: Cloud Scheduler defaults to 0 retries,
+  # which is what we want (a retry would rewrite the cities that already
+  # succeeded). Declaring retry_count = 0 caused a perpetual diff (DP-017),
+  # because the API omits the block when the value is the default.
   attempt_deadline = "${var.timeout_seconds + 30}s"
-
-  retry_config {
-    retry_count = 0
-  }
 
   http_target {
     http_method = "POST"
