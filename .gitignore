@@ -8,6 +8,7 @@ terraform.tfstate.d/
 *.tfplan
 tfplan
 crash.log
+.tf-bootstrap/
 
 # Credenziali: non devono MAI finire nel repo (repo pubblico)
 .env
