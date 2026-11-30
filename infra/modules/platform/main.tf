@@ -298,3 +298,93 @@ resource "google_bigquery_table" "mart_weather_daily_city_view" {
 
   depends_on = [google_bigquery_table.staging_view]
 }
+
+# ---------------------------------------------------------------------------
+# DP-025: weather history views in the mart for all monitored cities
+# (10 Italian + TheLook): hourly observations, daily history, forecast history.
+# local.weather_cities merges cities.csv and thelook_cities.csv; the Italian
+# cities have no timezone column in the seed, so Europe/Rome is set here.
+# Empty strings stand for "no TheLook key" (the SQL turns them into NULL).
+# ---------------------------------------------------------------------------
+
+locals {
+  dp025_labels = merge(local.labels, { card = "dp-025" })
+
+  weather_cities = concat(
+    [
+      for c in local.cities : {
+        city_id         = c.city_id
+        city_name       = c.name
+        thelook_country = ""
+        thelook_city    = ""
+        lat             = c.lat
+        lon             = c.lon
+        timezone        = "Europe/Rome"
+      }
+    ],
+    [
+      for c in local.thelook_cities : {
+        city_id         = c.city_id
+        city_name       = c.thelook_city
+        thelook_country = c.thelook_country
+        thelook_city    = c.thelook_city
+        lat             = c.lat
+        lon             = c.lon
+        timezone        = c.timezone
+      }
+    ]
+  )
+
+  mart_history_sql_vars = {
+    project_id      = var.project_id
+    staging_dataset = google_bigquery_dataset.layer["staging"].dataset_id
+    mart_dataset    = google_bigquery_dataset.layer["mart"].dataset_id
+    weather_cities  = local.weather_cities
+  }
+
+  mart_history_views = {
+    fct_weather_hourly = {
+      file        = "fct_weather_hourly.sql"
+      description = "Hourly weather observations of all monitored cities (10 Italian + TheLook), one row per (city_id, local_date, local_hour) in the city timezone, latest ingestion wins, all staging measures. Filter on dt to prune partitions. Weather data © OpenWeather (ODbL)."
+    }
+    fct_forecast_history = {
+      file        = "fct_forecast_history.sql"
+      description = "All forecast slots ever ingested for all monitored cities, one row per (city_id, ingested_at, forecast_at), to compare forecast and observed. Filter on issued_dt to prune partitions. Weather data © OpenWeather (ODbL)."
+    }
+  }
+}
+
+resource "google_bigquery_table" "mart_history_view" {
+  for_each = local.mart_history_views
+
+  project             = var.project_id
+  dataset_id          = google_bigquery_dataset.layer["mart"].dataset_id
+  table_id            = each.key
+  description         = each.value.description
+  labels              = local.dp025_labels
+  deletion_protection = false
+
+  view {
+    use_legacy_sql = false
+    query          = templatefile("${path.module}/sql/${each.value.file}", local.mart_history_sql_vars)
+  }
+
+  depends_on = [google_bigquery_table.staging_view]
+}
+
+# Built on fct_weather_hourly, so it must be created after it.
+resource "google_bigquery_table" "mart_weather_daily_history_view" {
+  project             = var.project_id
+  dataset_id          = google_bigquery_dataset.layer["mart"].dataset_id
+  table_id            = "fct_weather_daily_history"
+  description         = "Daily weather aggregates of all monitored cities, one row per (city_id, local_date), same aggregates and is_complete_day as fct_weather_daily_city; thelook_country and thelook_city are NULL for the Italian cities. Weather data © OpenWeather (ODbL)."
+  labels              = local.dp025_labels
+  deletion_protection = false
+
+  view {
+    use_legacy_sql = false
+    query          = templatefile("${path.module}/sql/fct_weather_daily_history.sql", local.mart_history_sql_vars)
+  }
+
+  depends_on = [google_bigquery_table.mart_history_view]
+}
